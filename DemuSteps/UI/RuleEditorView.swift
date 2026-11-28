@@ -130,13 +130,13 @@ struct RuleEditorView: View {
                     toggleWeekday(day)
                 }, label: { day in
                     ["日", "一", "二", "三", "四", "五", "六"][day]
-                }
+                })
             case "monthly":
                 chips(values: Array(1...31), onTap: { day in
                     toggleMonthly(day)
                 }, label: { day in
                     "\(day)"
-                }
+                })
             case "every_n_days":
                 Stepper("每 \(everyN) 天执行一次", value: $everyN, in: 1...30)
                 Toggle("指定起始日期", isOn: $anchorEnabled)

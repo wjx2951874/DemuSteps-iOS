@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 单账号刷步：选模式 → 确认 → 就地显示结果。
+/// 单账号刷步：选模式 → 确认 → 进度爬坡 → 就地显示结果。
 struct RunSheet: View {
     let account: AccountOut
     let hint: String
@@ -12,39 +12,73 @@ struct RunSheet: View {
     @State private var mode = "fixed"
     @State private var stepsText = "15000"
     @State private var working = false
+    @State private var progress: Double = 0
     @State private var resultText: String?
     @State private var resultOK: Bool?
+    @State private var resultSteps: Int?
 
     var body: some View {
         NavigationView {
             Form {
                 Section {
-                    KeyValueRow(title: "账户", value: account.title)
-                    KeyValueRow(title: "账号", value: account.account)
-                    KeyValueRow(title: "随机范围", value: "\(account.randomMin) ~ \(account.randomMax) 步")
+                    HStack(spacing: 12) {
+                        Text(String((account.note?.isEmpty == false ? account.note! : account.account).prefix(1)))
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundColor(.secondary)
+                            .frame(width: 40, height: 40)
+                            .background(Color(.tertiarySystemGroupedBackground))
+                            .clipShape(Circle())
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(account.note?.isEmpty == false ? account.note! : "Zepp Life 账号")
+                                .font(.system(size: 15, weight: .medium))
+                            Text(account.account)
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+                        Spacer()
+                    }
+                    .padding(.vertical, 2)
                 }
 
-                Section {
-                    Picker("模式", selection: $mode) {
-                        Text("固定步数").tag("fixed")
-                        Text("随机").tag("random")
+                if resultText == nil && !working {
+                    Section {
+                        Picker("模式", selection: $mode) {
+                            Text("固定步数").tag("fixed")
+                            Text("随机步数").tag("random")
+                        }
+                        .pickerStyle(.segmented)
+                        if mode == "fixed" {
+                            NumberField(placeholder: "目标步数（1000 ~ 98800）", text: $stepsText, suffix: "步")
+                        } else {
+                            Text("每次在 \(account.randomMin) ~ \(account.randomMax) 之间随机取一个步数")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                    } header: {
+                        Text("刷步方式")
                     }
-                    .pickerStyle(.segmented)
-                    if mode == "fixed" {
-                        NumberField(placeholder: "目标步数（1000 ~ 98800）", text: $stepsText, suffix: "步")
-                    }
-                } header: {
-                    Text("刷步方式")
-                } footer: {
-                    Text(mode == "fixed" ? "每次刷固定的步数" : "每次在 \(account.randomMin) ~ \(account.randomMax) 之间随机取一个值")
                 }
 
-                Section {
-                    Text(hint)
-                        .font(.footnote)
-                        .foregroundColor(.secondary)
-                } header: {
-                    Text("积分")
+                if working {
+                    Section {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ProgressView(value: progress).tint(Theme.accent)
+                            Text("正在同步步数，请稍候…")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+
+                if resultText == nil && !working {
+                    Section {
+                        Text(hint)
+                            .font(.footnote)
+                            .foregroundColor(.secondary)
+                    } header: {
+                        Text("积分")
+                    }
                 }
 
                 if let resultText = resultText {
@@ -53,33 +87,34 @@ struct RunSheet: View {
                             if resultOK == true {
                                 OkCircleIcon()
                             } else {
-                                Image(systemName: "xmark.circle.fill")
-                                    .foregroundColor(Theme.danger)
+                                Image(systemName: "xmark.circle.fill").foregroundColor(Theme.danger)
                             }
-                            Text(resultText)
-                                .font(.footnote)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(resultOK == true ? "已同步 \(resultSteps ?? 0) 步" : "未同步")
+                                    .font(.system(size: 14, weight: .medium))
+                                Text(resultText)
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                            }
                         }
+                        .padding(.vertical, 2)
                     } header: {
-                        Text(resultOK == true ? "刷步成功" : "刷步失败")
+                        Text(resultOK == true ? "刷步完成" : "刷步失败")
                     }
                 }
             }
-            .navigationTitle("刷步")
+            .navigationTitle(resultText == nil ? "为账户刷步" : (resultOK == true ? "刷步完成" : "刷步失败"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(resultText == nil ? "取消" : "完成") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    if resultText == nil {
-                        Button("开始刷步") { run() }
-                            .disabled(working)
+                    if !working {
+                        Button(resultText == nil ? "取消" : "完成") { dismiss() }
                     }
                 }
-            }
-            .overlay {
-                if working {
-                    ProgressOverlay(title: "正在刷步", message: "正在为 \(account.title) 提交步数…")
+                ToolbarItem(placement: .confirmationAction) {
+                    if resultText == nil && !working {
+                        Button("确认刷步") { run() }
+                    }
                 }
             }
         }
@@ -96,17 +131,32 @@ struct RunSheet: View {
             steps = value
         }
         working = true
+        progress = 0
+        startRamp()
         Task {
-            defer { working = false }
             do {
                 let token = try session.requireToken()
                 let out = try await API.runSingle(token: token, accountId: account.id, mode: mode, steps: steps)
+                progress = 1
                 resultOK = out.ok
-                resultText = out.message.isEmpty ? (out.ok ? "已提交 \(out.steps) 步" : "提交失败") : out.message
+                resultSteps = out.steps
+                resultText = out.message.isEmpty ? (out.ok ? "已提交到 Zepp Life" : "提交失败") : out.message
                 await onDone()
             } catch {
+                progress = 0
                 resultOK = false
                 resultText = (error as? APIError)?.message ?? "网络错误，请检查网络"
+            }
+            working = false
+        }
+    }
+
+    private func startRamp() {
+        Task {
+            while progress < 0.9 && working {
+                try? await Task.sleep(nanoseconds: 70_000_000)
+                if !working { break }
+                progress = min(0.9, progress + 0.035)
             }
         }
     }

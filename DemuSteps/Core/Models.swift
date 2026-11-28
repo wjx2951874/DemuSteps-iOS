@@ -33,7 +33,7 @@ struct PasswordChangeOut: Decodable {
 
 // MARK: - Zepp 账号
 
-struct AccountOut: Decodable, Identifiable {
+struct AccountOut: Codable, Identifiable {
     let id: Int
     let account: String
     let note: String?

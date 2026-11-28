@@ -3,36 +3,36 @@ import SwiftUI
 struct StepTabView: View {
     @EnvironmentObject private var session: Session
 
-    @State private var accounts: [AccountOut] = []
+    @State private var accounts: [AccountOut] = StepCache.load()
     @State private var points: PointsOut?
-    @State private var batchSteps = "15000"
     @State private var loading = false
-    @State private var busyMessage: String?
-    @State private var errorText: String?
     @State private var runTarget: AccountOut?
     @State private var editing: AccountOut?
     @State private var showAdd = false
+    @State private var batchShowing = false
+    @State private var recordTarget: AccountOut?
+    @State private var pendingDelete: AccountOut?
 
     var body: some View {
         NavigationView {
             List {
-                if !session.isLoggedIn {
-                    Section {
-                        EmptyHint(icon: "person.crop.circle.badge.exclamationmark",
-                                  title: "未登录",
-                                  subtitle: "回到登录页登录 Demu 账户后可添加 Zepp 账号并刷步")
-                    }
-                } else {
-                    batchSection
-                    accountsSection
-                    recordsSection
-                }
+                accountsSection
+                moreSection
             }
             .listStyle(.insetGrouped)
             .navigationTitle("刷步")
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button { showAdd = true } label: { Image(systemName: "plus") }
+                    HStack(spacing: 14) {
+                        NavigationLink(destination: RecordsView()) {
+                            Image(systemName: "info.circle")
+                        }
+                        Button {
+                            showAdd = true
+                        } label: {
+                            Image(systemName: "plus")
+                        }
+                    }
                 }
             }
             .sheet(isPresented: $showAdd) {
@@ -44,86 +44,173 @@ struct StepTabView: View {
                     .environmentObject(session)
             }
             .sheet(item: $runTarget) { account in
-                RunSheet(account: account, hint: singleHint(for: account)) { await reload() }
+                RunSheet(account: account, hint: singleHint(for: account)) {
+                    await reload()
+                }
+                .environmentObject(session)
+            }
+            .alert("删除账号", isPresented: Binding(
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }
+            )) {
+                Button("取消", role: .cancel) { pendingDelete = nil }
+                Button("删除", role: .destructive) {
+                    if let target = pendingDelete { delete(target) }
+                    pendingDelete = nil
+                }
+            } message: {
+                Text("删除后该账号的刷步记录一并移除，关联的自动化规则也会失去这个账号。")
+            }
+            .sheet(isPresented: $batchShowing) {
+                BatchSheet(accounts: accounts, hint: batchHint) { await reload() }
                     .environmentObject(session)
             }
-            .overlay {
-                if let message = busyMessage {
-                    ProgressOverlay(title: "正在刷步", message: message)
+            .sheet(item: $recordTarget) { account in
+                NavigationView {
+                    RecordsView(defaultAccountId: account.id)
+                        .environmentObject(session)
+                        .toolbar {
+                            ToolbarItem(placement: .cancellationAction) {
+                                Button("关闭") { recordTarget = nil }
+                            }
+                        }
                 }
+                .navigationViewStyle(StackNavigationViewStyle())
             }
         }
         .navigationViewStyle(StackNavigationViewStyle())
         .task { await reload() }
+        .refreshable { await reload() }
     }
 
-    // MARK: - 分区
-
-    private var batchSection: some View {
-        Section {
-            HStack {
-                TextField("目标步数（1000 ~ 98800）", text: $batchSteps)
-                    .keyboardType(.numberPad)
-                Text("步").font(.footnote).foregroundColor(.secondary)
-            }
-            Button {
-                runBatch()
-            } label: {
-                HStack {
-                    Spacer()
-                    Text("全部刷步").fontWeight(.semibold)
-                    Spacer()
-                }
-            }
-            .disabled(accounts.isEmpty || busyMessage != nil)
-        } header: {
-            Text("批量刷步")
-        } footer: {
-            Text(accounts.isEmpty ? "先添加 Zepp 账户" : batchHint)
-        }
-    }
+    // MARK: - 账户区
 
     private var accountsSection: some View {
         Section {
-            if accounts.isEmpty {
-                EmptyHint(icon: "person.badge.plus",
-                          title: "还没有 Zepp 账户",
-                          subtitle: "点右上角 + 添加，添加前会验证一次账号密码")
+            if accounts.isEmpty && !loading {
+                emptyCard
             }
             ForEach(accounts) { account in
-                accountRow(account)
-                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        Button(role: .destructive) {
-                            delete(account)
-                        } label: {
-                            Label("删除", systemImage: "trash")
-                        }
-                        Button {
-                            editing = account
-                        } label: {
-                            Label("编辑", systemImage: "square.and.pencil")
-                        }
-                        .tint(Theme.accent)
-                    }
+                accountCard(account)
             }
         } header: {
-            HStack {
-                Text("Zepp 账户")
+            HStack(spacing: 8) {
+                Text("Zepp Life 账户（\(accounts.count)）")
                 Spacer()
-                Text("\(accounts.count) 个")
-                    .foregroundColor(.secondary)
-                    .font(.caption)
+                if accounts.count > 1 {
+                    Button("全部刷步") {
+                        batchShowing = true
+                    }
+                    .font(.system(size: 13, weight: .medium))
+                    .buttonStyle(.borderless)
+                }
             }
         } footer: {
-            Text("点卡片编辑备注与随机范围；右侧「刷步」按当前模式提交")
+            Text("点卡片直接刷这个号；长按可编辑账户或查看该账号的刷步记录")
         }
     }
 
-    private var recordsSection: some View {
+    private var emptyCard: some View {
+        VStack(spacing: 10) {
+            RunIcon()
+                .opacity(0.5)
+            Text(session.isLoggedIn ? "还没有 Zepp 账户" : "登录 Demu 账户后即可添加 Zepp 账号并刷步")
+                .font(.system(size: 14))
+                .foregroundColor(.secondary)
+                .multilineTextAlignment(.center)
+            Button("添加账户") { showAdd = true }
+                .font(.system(size: 14, weight: .semibold))
+                .disabled(!session.isLoggedIn)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 24)
+    }
+
+    private func accountCard(_ account: AccountOut) -> some View {
+        HStack(spacing: 12) {
+            avatar(account)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(displayName(account))
+                    .font(.system(size: 16, weight: .medium))
+                Text(account.account)
+                    .font(.system(size: 13))
+                    .foregroundColor(.secondary)
+                Text(subtitle(account))
+                    .font(.system(size: 12))
+                    .foregroundColor(.secondary.opacity(0.75))
+            }
+
+            Spacer()
+
+            Button {
+                startRun(account)
+            } label: {
+                Text("刷步")
+                    .font(.system(size: 13, weight: .medium))
+                    .frame(minWidth: 58, minHeight: 30)
+                    .foregroundColor(Theme.accent)
+                    .background(Theme.accent.opacity(0.12))
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.borderless)
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
+        .onTapGesture { startRun(account) }
+        .contextMenu {
+            Button {
+                editing = account
+            } label: {
+                Label("编辑账户", systemImage: "square.and.pencil")
+            }
+            Button {
+                recordTarget = account
+            } label: {
+                Label("刷步记录", systemImage: "clock.arrow.circlepath")
+            }
+            Button(role: .destructive) {
+                pendingDelete = account
+            } label: {
+                Label("删除账号", systemImage: "trash")
+            }
+        }
+    }
+
+    private func avatar(_ account: AccountOut) -> some View {
+        Text(String(displayName(account).prefix(1)))
+            .font(.system(size: 16, weight: .medium))
+            .foregroundColor(.secondary)
+            .frame(width: 40, height: 40)
+            .background(Color(.tertiarySystemGroupedBackground))
+            .clipShape(Circle())
+    }
+
+    private func displayName(_ account: AccountOut) -> String {
+        if let note = account.note, !note.isEmpty { return note }
+        return account.account
+    }
+
+    private func subtitle(_ account: AccountOut) -> String {
+        var text = "\(account.randomMin)~\(account.randomMax) 步"
+        if let used = usage(account)?.used, used > 0 {
+            text += " · 今日 \(used) 次"
+        }
+        return text
+    }
+
+    private func usage(_ account: AccountOut) -> AccountUsageOut? {
+        points?.accountUsage?.first { $0.id == account.id }
+    }
+
+    // MARK: - 更多
+
+    private var moreSection: some View {
         Section {
             NavigationLink(destination: RecordsView()) {
                 HStack(spacing: 12) {
                     Image(systemName: "clock.arrow.circlepath")
+                        .frame(width: 22)
                         .foregroundColor(Theme.accent)
                     Text("刷步记录")
                     Spacer()
@@ -131,11 +218,12 @@ struct StepTabView: View {
             }
             NavigationLink(destination: PointsView()) {
                 HStack(spacing: 12) {
-                    PaidIcon(color: Theme.accent)
+                    PaidIcon(color: Theme.accent).frame(width: 22)
                     Text("积分中心")
                     Spacer()
                     if let points = points {
                         Text("\(points.points)")
+                            .font(.caption)
                             .foregroundColor(.secondary)
                     }
                 }
@@ -145,54 +233,34 @@ struct StepTabView: View {
         }
     }
 
-    private func accountRow(_ account: AccountOut) -> some View {
-        HStack(spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(account.title)
-                    .font(.system(size: 16, weight: .medium))
-                Text("\(account.account) · 随机 \(account.randomMin)~\(account.randomMax)")
-                    .font(.caption2)
-                    .foregroundColor(.secondary)
-            }
-            .contentShape(Rectangle())
-            .onTapGesture { editing = account }
+    // MARK: - 动作
 
-            Spacer()
-
-            Button {
-                runTarget = account
-            } label: {
-                Text("刷步")
-                    .font(.system(size: 13, weight: .semibold))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .foregroundColor(Theme.accent)
-                    .background(Theme.accent.opacity(0.12))
-                    .clipShape(Capsule())
-            }
-            .buttonStyle(.borderless)
-        }
-        .padding(.vertical, 2)
+    private func startRun(_ account: AccountOut) {
+        runTarget = account
     }
 
-    // MARK: - 数据
-
     private func reload() async {
-        guard session.isLoggedIn else { return }
-        loading = true
-        defer { loading = false }
+        guard session.isLoggedIn else {
+            accounts = []
+            StepCache.clear()
+            return
+        }
+        loading = accounts.isEmpty
         do {
             let token = try session.requireToken()
-            let accountOut = try await API.accounts(token: token)
-            accounts = accountOut.items
+            let out = try await API.accounts(token: token)
+            accounts = out.items
+            StepCache.save(out.items)
             points = try? await API.points(token: token)
         } catch {
             if let api = error as? APIError, api.isUnauthorized {
                 session.handleUnauthorized()
-            } else {
-                errorText = (error as? APIError)?.message
+            } else if accounts.isEmpty {
+                session.present(error)
             }
+            // 有缓存时静默保持展示，不弹网错打扰（对齐安卓）
         }
+        loading = false
     }
 
     private func delete(_ account: AccountOut) {
@@ -200,25 +268,6 @@ struct StepTabView: View {
             do {
                 let token = try session.requireToken()
                 try await API.deleteAccount(token: token, id: account.id)
-                await reload()
-            } catch {
-                session.present(error)
-            }
-        }
-    }
-
-    private func runBatch() {
-        guard let steps = Int(batchSteps), steps >= 1000, steps <= 98800 else {
-            session.alertText = "请输入 1000 ~ 98800 之间的步数"
-            return
-        }
-        busyMessage = "正在为 \(accounts.count) 个账号刷步…"
-        Task {
-            defer { busyMessage = nil }
-            do {
-                let token = try session.requireToken()
-                let out = try await API.runBatch(token: token, steps: steps)
-                session.alertText = "成功 \(out.okCount) 个 · 失败 \(out.failCount) 个 · 各 \(steps) 步"
                 await reload()
             } catch {
                 session.present(error)
@@ -245,7 +294,7 @@ struct StepTabView: View {
     private func singleHint(for account: AccountOut) -> String {
         guard let points = points else { return "每日 25 次免费，超出按积分规则计" }
         let suffix = " · 余额 \(points.points)"
-        guard let usage = (points.accountUsage ?? []).first(where: { $0.id == account.id }) else {
+        guard let usage = usage(account) else {
             return "今日第 \((points.usedToday ?? 0) + 1) 次" + suffix
         }
         let dueText: String

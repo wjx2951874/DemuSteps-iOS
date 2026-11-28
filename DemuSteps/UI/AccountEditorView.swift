@@ -13,6 +13,7 @@ struct AccountEditorView: View {
     @State private var note = ""
     @State private var minText = "12000"
     @State private var maxText = "20000"
+    @State private var randomOn = true
     @State private var saving = false
     @State private var errorText: String?
 
@@ -49,12 +50,19 @@ struct AccountEditorView: View {
                 }
 
                 Section {
-                    NumberField(placeholder: "下限", text: $minText, suffix: "步")
-                    NumberField(placeholder: "上限", text: $maxText, suffix: "步")
+                    Toggle("随机步数", isOn: $randomOn)
+                    if randomOn {
+                        NumberField(placeholder: "下限", text: $minText, suffix: "步")
+                        NumberField(placeholder: "上限", text: $maxText, suffix: "步")
+                    } else {
+                        NumberField(placeholder: "固定步数", text: $minText, suffix: "步")
+                    }
                 } header: {
-                    Text("随机步数范围")
+                    Text("步数")
                 } footer: {
-                    Text("「随机」模式下每次在 \(minText) ~ \(maxText) 之间取一个值（1000 ~ 98800）")
+                    Text(randomOn
+                         ? "每次在 \(minText) ~ \(maxText) 之间取一个值（1000 ~ 98800）"
+                         : "关掉随机后，每次刷固定的 \(minText) 步")
                 }
 
                 if let errorText = errorText {
@@ -86,6 +94,7 @@ struct AccountEditorView: View {
         .onAppear {
             guard let account = account else { return }
             note = account.note ?? ""
+            randomOn = account.randomMin != account.randomMax
             minText = "\(account.randomMin)"
             maxText = "\(account.randomMax)"
         }
@@ -93,7 +102,7 @@ struct AccountEditorView: View {
 
     private var canSave: Bool {
         let minValue = Int(minText) ?? 0
-        let maxValue = Int(maxText) ?? 0
+        let maxValue = randomOn ? (Int(maxText) ?? 0) : minValue
         guard minValue >= 1000, maxValue <= 98800, minValue <= maxValue else { return false }
         if isNew {
             return zeppUser.trimmingCharacters(in: .whitespaces).count >= 3 && !password.isEmpty
@@ -103,7 +112,7 @@ struct AccountEditorView: View {
 
     private func save() {
         let minValue = Int(minText) ?? 12000
-        let maxValue = Int(maxText) ?? 20000
+        let maxValue = randomOn ? (Int(maxText) ?? 20000) : minValue
         let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
         let user = zeppUser.trimmingCharacters(in: .whitespacesAndNewlines)
         saving = true

@@ -55,7 +55,12 @@ struct AutomationTabView: View {
             .navigationTitle("自动化")
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button { showNew = true } label: { Image(systemName: "plus") }
+                    HStack(spacing: 14) {
+                        NavigationLink(destination: RecordsView(defaultSource: "cron")) {
+                            Image(systemName: "info.circle")
+                        }
+                        Button { showNew = true } label: { Image(systemName: "plus") }
+                    }
                 }
             }
             .sheet(isPresented: $showNew) {

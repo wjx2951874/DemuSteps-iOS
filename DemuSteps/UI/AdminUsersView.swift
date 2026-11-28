@@ -188,6 +188,35 @@ struct AdminUserDetailView: View {
                 }
             }
 
+            if let orders = points?.orders, !orders.isEmpty {
+                Section {
+                    ForEach(orders) { order in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(order.orderNo)
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                Text(Fmt.short(order.createdAt))
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            VStack(alignment: .trailing, spacing: 2) {
+                                Text("+\(order.points)")
+                                    .font(.caption)
+                                    .foregroundColor(Theme.success)
+                                Text(order.status)
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("充值订单")
+                }
+            }
+
             if let codes = points?.codes, !codes.isEmpty {
                 Section {
                     ForEach(codes) { code in

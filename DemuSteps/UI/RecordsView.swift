@@ -3,6 +3,11 @@ import SwiftUI
 struct RecordsView: View {
     @EnvironmentObject private var session: Session
 
+    init(defaultAccountId: Int? = nil, defaultSource: String = "all") {
+        _accountId = State(initialValue: defaultAccountId)
+        _source = State(initialValue: defaultSource)
+    }
+
     @State private var items: [LogItem] = []
     @State private var total = 0
     @State private var page = 1

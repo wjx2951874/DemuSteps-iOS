@@ -4,6 +4,8 @@ struct SettingsTabView: View {
     @EnvironmentObject private var session: Session
     @AppStorage("demu.theme") private var themeMode = "system"
 
+    @State private var pointsBalance: Int?
+    @State private var pointsUsedToday: Int?
     @State private var showProfile = false
     @State private var showEmail = false
     @State private var showPassword = false
@@ -44,6 +46,13 @@ struct SettingsTabView: View {
             }
         }
         .navigationViewStyle(StackNavigationViewStyle())
+        .task {
+            guard let token = session.token else { return }
+            if let out = try? await API.points(token: token) {
+                pointsBalance = out.points
+                pointsUsedToday = out.usedToday
+            }
+        }
     }
 
     // MARK: - 账户
@@ -139,6 +148,11 @@ struct SettingsTabView: View {
                     PaidIcon(color: Theme.accent)
                     Text("积分中心")
                     Spacer()
+                    if let balance = pointsBalance {
+                        Text(pointsUsedToday.map { "\(balance) 积分 · 今日 \($0) 次" } ?? "\(balance) 积分")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
                 }
             }
         } header: {

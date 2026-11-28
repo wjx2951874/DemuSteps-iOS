@@ -116,7 +116,7 @@ struct AccountEditorView: View {
                     _ = try await API.updateAccount(
                         token: token,
                         id: account.id,
-                        note: trimmedNote.isEmpty ? nil : trimmedNote,
+                        note: trimmedNote,
                         password: password,
                         min: minValue,
                         max: maxValue

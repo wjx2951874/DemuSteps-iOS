@@ -101,6 +101,7 @@ struct AdminUserDetailView: View {
     @State private var status = "active"
     @State private var points: AdminUserPoints?
     @State private var working = false
+    @State private var ready = false
 
     var body: some View {
         Form {
@@ -117,12 +118,12 @@ struct AdminUserDetailView: View {
 
             Section {
                 Toggle("管理员权限", isOn: $role)
-                    .onChange(of: role) { value in setRole(value) }
+                    .onChange(of: role) { value in if ready { setRole(value) } }
                 Picker("账号状态", selection: $status) {
                     Text("正常").tag("active")
                     Text("封禁").tag("banned")
                 }
-                .onChange(of: status) { value in setStatus(value) }
+                .onChange(of: status) { value in if ready { setStatus(value) } }
             } header: {
                 Text("权限与状态")
             } footer: {
@@ -213,6 +214,8 @@ struct AdminUserDetailView: View {
             status = user.status ?? "active"
             email = user.email
             loadPoints()
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            ready = true
         }
     }
 

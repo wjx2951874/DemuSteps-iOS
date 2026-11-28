@@ -168,11 +168,49 @@ struct AutomationTabView: View {
         }
     }
 
+    /// 后端 PUT 是全量替换，开关必须整条回传，否则其他字段会被重置为默认值。
+    private func fullBody(_ rule: RuleOut, enabled: Bool? = nil) -> [String: Any] {
+        var body: [String: Any] = [
+            "name": rule.name,
+            "enabled": enabled ?? rule.enabled,
+            "frequency": rule.frequency,
+            "weekdays": rule.weekdays ?? [],
+            "dates": rule.dates ?? [],
+            "hour": rule.hour,
+            "minute": rule.minute,
+            "account_ids": rule.accountIds,
+            "step_mode": rule.stepMode,
+            "fixed_steps": rule.fixedSteps,
+            "random_min": rule.randomMin,
+            "random_max": rule.randomMax,
+            "retry_count": rule.retryCount,
+            "retry_gap": rule.retryGap,
+            "stagger_seconds": rule.staggerSeconds,
+            "skip_done": rule.skipDone,
+            "every_n_days": rule.everyNDays,
+            "monthly_days": rule.monthlyDays ?? [],
+            "slots": (rule.slots ?? []).map {
+                ["t": $0.t, "window": $0.window ?? 0, "stages": $0.stages ?? 1, "gap": $0.gap ?? 5]
+            }
+        ]
+        body["anchor_date"] = rule.anchorDate ?? NSNull()
+        var perAccount: [String: Any] = [:]
+        for (key, entry) in rule.perAccount ?? [:] {
+            var payload: [String: Any] = ["mode": entry.mode ?? "fixed"]
+            if let steps = entry.steps { payload["steps"] = steps }
+            if let min = entry.randomMin { payload["random_min"] = min }
+            if let max = entry.randomMax { payload["random_max"] = max }
+            perAccount[key] = payload
+        }
+        body["per_account"] = perAccount
+        return body
+    }
+
     private func toggle(_ rule: RuleOut, _ on: Bool) {
         Task {
             do {
                 let token = try session.requireToken()
-                _ = try await API.updateRule(token: token, id: rule.id, body: ["enabled": on])
+                _ = try await API.updateRule(token: token, id: rule.id, body: fullBody(rule, enabled: on))
                 await reload()
             } catch {
                 session.present(error)

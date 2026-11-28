@@ -1,0 +1,71 @@
+name: iOS Build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode.app
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project DemuSteps.xcodeproj \
+            -scheme DemuSteps \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log
+
+      # 硬门禁：部署目标是 iOS 15.0，任何 iOS 16+ 专属 API 都会让 iPhone 7 / iPhone X 运行时崩溃。
+      # 编译器对此只给 warning，所以把 warning 升级成构建失败。
+      - name: iOS 15 availability gate
+        run: |
+          if grep -qE "is only available in iOS (1[6-9]|[2-9][0-9])" build.log; then
+            echo "::error::检测到 iOS 16+ 专属 API，iPhone 7(iOS 15) 上会运行时崩溃"
+            grep -E "is only available in iOS (1[6-9]|[2-9][0-9])" build.log | head -30
+            exit 1
+          fi
+          echo "iOS 15 兼容性检查通过"
+
+      - name: Package unsigned .ipa
+        run: |
+          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1)
+          if [ -z "$APP_PATH" ]; then echo "::error::未找到 .app"; exit 1; fi
+          echo "app: $APP_PATH"
+          rm -rf Payload DemuSteps-unsigned.ipa
+          mkdir Payload
+          cp -R "$APP_PATH" Payload/
+          zip -qr DemuSteps-unsigned.ipa Payload
+          ls -lh DemuSteps-unsigned.ipa
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: DemuSteps-unsigned-ipa
+          path: DemuSteps-unsigned.ipa
+          retention-days: 30

@@ -1,0 +1,8 @@
+.DS_Store
+build/
+build.log
+Payload/
+*.ipa
+DemuSteps.xcodeproj/
+DerivedData/
+xcuserdata/

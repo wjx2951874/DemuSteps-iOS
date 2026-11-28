@@ -6,11 +6,13 @@ struct SettingsTabView: View {
 
     @State private var pointsBalance: Int?
     @State private var pointsUsedToday: Int?
-    @State private var showProfile = false
-    @State private var showEmail = false
-    @State private var showPassword = false
-    @State private var showPrivacy = false
+    @State private var route: Route?
     @State private var confirmLogout = false
+
+    private enum Route: String, Identifiable {
+        case profile, email, password, privacy
+        var id: String { rawValue }
+    }
 
     var body: some View {
         NavigationView {
@@ -23,26 +25,17 @@ struct SettingsTabView: View {
             }
             .listStyle(.insetGrouped)
             .navigationTitle("设置")
-            .sheet(isPresented: $showProfile) {
-                ProfileEditorView()
-                    .environmentObject(session)
-            }
-            .sheet(isPresented: $showEmail) {
-                EmailRebindView()
-                    .environmentObject(session)
-            }
-            .sheet(isPresented: $showPassword) {
-                PasswordChangeView()
-                    .environmentObject(session)
-            }
-            .sheet(isPresented: $showPrivacy) {
-                PrivacyView()
-            }
-            .alert("退出登录", isPresented: $confirmLogout) {
-                Button("取消", role: .cancel) {}
-                Button("退出", role: .destructive) { session.logout() }
-            } message: {
-                Text("退出后需要重新登录；服务端的自动化规则仍会继续执行。")
+            .sheet(item: $route) { route in
+                switch route {
+                case .profile:
+                    ProfileEditorView().environmentObject(session)
+                case .email:
+                    EmailRebindView().environmentObject(session)
+                case .password:
+                    PasswordChangeView().environmentObject(session)
+                case .privacy:
+                    PrivacyView()
+                }
             }
         }
         .navigationViewStyle(StackNavigationViewStyle())
@@ -73,17 +66,17 @@ struct SettingsTabView: View {
             .padding(.vertical, 4)
 
             Button {
-                showProfile = true
+                route = .profile
             } label: {
                 settingRow(icon: "person.crop.circle", title: "编辑资料", detail: "昵称 / 头像")
             }
             Button {
-                showEmail = true
+                route = .email
             } label: {
                 settingRow(icon: "envelope", title: "换绑邮箱", detail: "双重验证码确认")
             }
             Button {
-                showPassword = true
+                route = .password
             } label: {
                 settingRow(icon: "lock.rotation", title: "修改密码", detail: nil)
             }
@@ -167,7 +160,7 @@ struct SettingsTabView: View {
     private var aboutSection: some View {
         Section {
             Button {
-                showPrivacy = true
+                route = .privacy
             } label: {
                 settingRow(icon: "hand.raised", title: "隐私说明", detail: nil)
             }

@@ -6,8 +6,18 @@ struct AutomationTabView: View {
     @State private var rules: [RuleOut] = []
     @State private var accounts: [AccountOut] = []
     @State private var loading = false
-    @State private var editorRule: RuleOut?
-    @State private var showNew = false
+    @State private var route: Route?
+
+    private enum Route: Identifiable {
+        case create
+        case edit(RuleOut)
+        var id: String {
+            switch self {
+            case .create: return "create"
+            case .edit(let rule): return "edit-\(rule.id)"
+            }
+        }
+    }
     @State private var pendingDelete: RuleOut?
 
     var body: some View {
@@ -25,7 +35,7 @@ struct AutomationTabView: View {
                                 Button(role: .destructive) { pendingDelete = rule } label: {
                                     Label("删除", systemImage: "trash")
                                 }
-                                Button { editorRule = rule } label: {
+                                Button { route = .edit(rule) } label: {
                                     Label("编辑", systemImage: "square.and.pencil")
                                 }
                                 .tint(Theme.accent)
@@ -59,17 +69,19 @@ struct AutomationTabView: View {
                         NavigationLink(destination: RecordsView(defaultSource: "cron")) {
                             Image(systemName: "info.circle")
                         }
-                        Button { showNew = true } label: { Image(systemName: "plus") }
+                        Button { route = .create } label: { Image(systemName: "plus") }
                     }
                 }
             }
-            .sheet(isPresented: $showNew) {
-                RuleEditorView(rule: nil, accounts: accounts) { await reload() }
-                    .environmentObject(session)
-            }
-            .sheet(item: $editorRule) { rule in
-                RuleEditorView(rule: rule, accounts: accounts) { await reload() }
-                    .environmentObject(session)
+            .sheet(item: $route) { route in
+                switch route {
+                case .create:
+                    RuleEditorView(rule: nil, accounts: accounts) { await reload() }
+                        .environmentObject(session)
+                case .edit(let rule):
+                    RuleEditorView(rule: rule, accounts: accounts) { await reload() }
+                        .environmentObject(session)
+                }
             }
             .alert("删除规则", isPresented: Binding(
                 get: { pendingDelete != nil },
@@ -80,6 +92,7 @@ struct AutomationTabView: View {
             } message: {
                 Text("「\(pendingDelete?.name ?? "")」删除后将不再执行，且无法恢复。")
             }
+        }
         }
         .navigationViewStyle(StackNavigationViewStyle())
         .task { await reload() }
@@ -101,7 +114,7 @@ struct AutomationTabView: View {
                 }
             }
             .contentShape(Rectangle())
-            .onTapGesture { editorRule = rule }
+            .onTapGesture { route = .edit(rule) }
 
             Spacer()
 

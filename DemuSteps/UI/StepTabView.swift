@@ -6,12 +6,27 @@ struct StepTabView: View {
     @State private var accounts: [AccountOut] = StepCache.load()
     @State private var points: PointsOut?
     @State private var loading = false
-    @State private var runTarget: AccountOut?
-    @State private var editing: AccountOut?
-    @State private var showAdd = false
-    @State private var batchShowing = false
-    @State private var recordTarget: AccountOut?
+    @State private var route: SheetRoute?
     @State private var pendingDelete: AccountOut?
+
+    /// 一个 enum 管全部弹层：同一视图叠多个 .sheet 在部分系统上会失效。
+    private enum SheetRoute: Identifiable {
+        case add
+        case edit(AccountOut)
+        case run(AccountOut)
+        case batch
+        case record(AccountOut)
+
+        var id: String {
+            switch self {
+            case .add: return "add"
+            case .edit(let account): return "edit-\(account.id)"
+            case .run(let account): return "run-\(account.id)"
+            case .batch: return "batch"
+            case .record(let account): return "record-\(account.id)"
+            }
+        }
+    }
 
     var body: some View {
         NavigationView {
@@ -28,26 +43,12 @@ struct StepTabView: View {
                             Image(systemName: "info.circle")
                         }
                         Button {
-                            showAdd = true
+                            route = .add
                         } label: {
                             Image(systemName: "plus")
                         }
                     }
                 }
-            }
-            .sheet(isPresented: $showAdd) {
-                AccountEditorView(account: nil) { await reload() }
-                    .environmentObject(session)
-            }
-            .sheet(item: $editing) { account in
-                AccountEditorView(account: account) { await reload() }
-                    .environmentObject(session)
-            }
-            .sheet(item: $runTarget) { account in
-                RunSheet(account: account, hint: singleHint(for: account)) {
-                    await reload()
-                }
-                .environmentObject(session)
             }
             .alert("删除账号", isPresented: Binding(
                 get: { pendingDelete != nil },
@@ -61,21 +62,32 @@ struct StepTabView: View {
             } message: {
                 Text("删除后该账号的刷步记录一并移除，关联的自动化规则也会失去这个账号。")
             }
-            .sheet(isPresented: $batchShowing) {
-                BatchSheet(accounts: accounts, hint: batchHint) { await reload() }
-                    .environmentObject(session)
-            }
-            .sheet(item: $recordTarget) { account in
-                NavigationView {
-                    RecordsView(defaultAccountId: account.id)
+            .sheet(item: $route) { route in
+                switch route {
+                case .add:
+                    AccountEditorView(account: nil) { await reload() }
                         .environmentObject(session)
-                        .toolbar {
-                            ToolbarItem(placement: .cancellationAction) {
-                                Button("关闭") { recordTarget = nil }
+                case .edit(let account):
+                    AccountEditorView(account: account) { await reload() }
+                        .environmentObject(session)
+                case .run(let account):
+                    RunSheet(account: account, hint: singleHint(for: account)) { await reload() }
+                        .environmentObject(session)
+                case .batch:
+                    BatchSheet(accounts: accounts, hint: batchHint) { await reload() }
+                        .environmentObject(session)
+                case .record(let account):
+                    NavigationView {
+                        RecordsView(defaultAccountId: account.id)
+                            .environmentObject(session)
+                            .toolbar {
+                                ToolbarItem(placement: .cancellationAction) {
+                                    Button("关闭") { route = nil }
+                                }
                             }
-                        }
+                    }
+                    .navigationViewStyle(StackNavigationViewStyle())
                 }
-                .navigationViewStyle(StackNavigationViewStyle())
             }
         }
         .navigationViewStyle(StackNavigationViewStyle())
@@ -99,7 +111,7 @@ struct StepTabView: View {
                 Spacer()
                 if accounts.count > 1 {
                     Button("全部刷步") {
-                        batchShowing = true
+                        route = .batch
                     }
                     .font(.system(size: 13, weight: .medium))
                     .buttonStyle(.borderless)
@@ -118,7 +130,7 @@ struct StepTabView: View {
                 .font(.system(size: 14))
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
-            Button("添加账户") { showAdd = true }
+            Button("添加账户") { route = .add }
                 .font(.system(size: 14, weight: .semibold))
                 .disabled(!session.isLoggedIn)
         }
@@ -160,12 +172,12 @@ struct StepTabView: View {
         .onTapGesture { startRun(account) }
         .contextMenu {
             Button {
-                editing = account
+                route = .edit(account)
             } label: {
                 Label("编辑账户", systemImage: "square.and.pencil")
             }
             Button {
-                recordTarget = account
+                route = .record(account)
             } label: {
                 Label("刷步记录", systemImage: "clock.arrow.circlepath")
             }
@@ -236,7 +248,7 @@ struct StepTabView: View {
     // MARK: - 动作
 
     private func startRun(_ account: AccountOut) {
-        runTarget = account
+        route = .run(account)
     }
 
     private func reload() async {

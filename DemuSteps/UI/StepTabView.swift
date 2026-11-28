@@ -35,6 +35,7 @@ struct StepTabView: View {
                 moreSection
             }
             .listStyle(.insetGrouped)
+            .refreshable { await reload() }
             .navigationTitle("刷步")
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -92,7 +93,6 @@ struct StepTabView: View {
         }
         .navigationViewStyle(StackNavigationViewStyle())
         .task { await reload() }
-        .refreshable { await reload() }
     }
 
     // MARK: - 账户区
@@ -104,6 +104,26 @@ struct StepTabView: View {
             }
             ForEach(accounts) { account in
                 accountCard(account)
+                    // iOS 惯例：从右往左滑出操作；全滑到底直接触发删除（仍会二次确认）
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button(role: .destructive) {
+                            pendingDelete = account
+                        } label: {
+                            Label("删除", systemImage: "trash")
+                        }
+                        Button {
+                            route = .record(account)
+                        } label: {
+                            Label("记录", systemImage: "clock.arrow.circlepath")
+                        }
+                        .tint(Theme.accent)
+                        Button {
+                            route = .edit(account)
+                        } label: {
+                            Label("编辑", systemImage: "square.and.pencil")
+                        }
+                        .tint(.orange)
+                    }
             }
         } header: {
             HStack(spacing: 8) {
@@ -118,7 +138,7 @@ struct StepTabView: View {
                 }
             }
         } footer: {
-            Text("点卡片直接刷这个号；长按可编辑账户或查看该账号的刷步记录")
+            Text("点卡片直接刷这个号；左滑出编辑 / 记录 / 删除，长按同样是这组操作")
         }
     }
 

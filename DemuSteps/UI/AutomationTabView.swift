@@ -93,7 +93,6 @@ struct AutomationTabView: View {
                 Text("「\(pendingDelete?.name ?? "")」删除后将不再执行，且无法恢复。")
             }
         }
-        }
         .navigationViewStyle(StackNavigationViewStyle())
         .task { await reload() }
     }

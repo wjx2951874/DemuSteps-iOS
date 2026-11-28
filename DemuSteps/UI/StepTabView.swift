@@ -62,8 +62,8 @@ struct StepTabView: View {
             } message: {
                 Text("删除后该账号的刷步记录一并移除，关联的自动化规则也会失去这个账号。")
             }
-            .sheet(item: $route) { route in
-                switch route {
+            .sheet(item: $route) { sheetRoute in
+                switch sheetRoute {
                 case .add:
                     AccountEditorView(account: nil) { await reload() }
                         .environmentObject(session)

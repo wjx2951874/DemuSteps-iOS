@@ -25,8 +25,8 @@ struct SettingsTabView: View {
             }
             .listStyle(.insetGrouped)
             .navigationTitle("设置")
-            .sheet(item: $route) { route in
-                switch route {
+            .sheet(item: $route) { sheetRoute in
+                switch sheetRoute {
                 case .profile:
                     ProfileEditorView().environmentObject(session)
                 case .email:

@@ -18,6 +18,8 @@ iOS 版不碰「健康」App，也不往系统写步数——刷的是 Zepp 账�
 
 ## 安装（无 Mac）
 
+三种路线的对比与详细步骤见 **[INSTALL.md](INSTALL.md)**：网页版零安装 / 巨魔商店永久签名 / 免费 Apple ID 自签（7 天）。下面只保留开发者视角的最短路径。
+
 1. Linux 上装 `usbmuxd` + [iloader](https://github.com/nab138/iloader/releases)（DEB / RPM / AppImage）
 2. iloader 连 iPhone，用它装 SideStore
 3. iPhone 装 LocalDevVPN；iOS 16+ 需打开「开发者模式」（iOS 15 不需要）

@@ -6,15 +6,14 @@ struct APIError: LocalizedError {
 
     var errorDescription: String? { message }
     var isUnauthorized: Bool { status == 401 }
+    var isPaymentRequired: Bool { status == 402 }
 }
 
-/// 极薄的 HTTP 层：拼 URL、发请求、把 FastAPI 的错误体翻成人话。
-/// 业务全在后端（step.handemu.com），Zepp 凭据永远不进客户端。
 final class APIClient {
     static let shared = APIClient()
+    static let authHost = "https://account.handemu.com"
+    static let stepHost = "https://step.handemu.com"
 
-    private let authHost = "https://account.handemu.com"
-    private let stepHost = "https://step.handemu.com"
     private let session: URLSession
     private let decoder: JSONDecoder
 
@@ -29,23 +28,43 @@ final class APIClient {
         decoder.keyDecodingStrategy = .convertFromSnakeCase
     }
 
-    func get<T: Decodable>(_ path: String, token: String? = nil, auth: Bool = false) async throws -> T {
-        try await send(path: path, method: "GET", body: nil, token: token, auth: auth)
+    func get<T: Decodable>(_ path: String, query: [String: String]? = nil, token: String? = nil, auth: Bool = false) async throws -> T {
+        try await send(path: path, method: "GET", query: query, body: nil, token: token, auth: auth)
     }
 
     func post<T: Decodable>(_ path: String, body: [String: Any]? = nil, token: String? = nil, auth: Bool = false) async throws -> T {
-        try await send(path: path, method: "POST", body: body, token: token, auth: auth)
+        try await send(path: path, method: "POST", query: nil, body: body, token: token, auth: auth)
+    }
+
+    func put<T: Decodable>(_ path: String, body: [String: Any]? = nil, token: String? = nil) async throws -> T {
+        try await send(path: path, method: "PUT", query: nil, body: body, token: token, auth: false)
+    }
+
+    func patch<T: Decodable>(_ path: String, body: [String: Any]? = nil, token: String? = nil, auth: Bool = false) async throws -> T {
+        try await send(path: path, method: "PATCH", query: nil, body: body, token: token, auth: auth)
+    }
+
+    func delete<T: Decodable>(_ path: String, token: String? = nil) async throws -> T {
+        try await send(path: path, method: "DELETE", query: nil, body: nil, token: token, auth: false)
     }
 
     private func send<T: Decodable>(
         path: String,
         method: String,
+        query: [String: String]?,
         body: [String: Any]?,
         token: String?,
         auth: Bool
     ) async throws -> T {
-        let host = auth ? authHost : stepHost
-        guard let url = URL(string: path, relativeTo: URL(string: host)) else {
+        let host = auth ? APIClient.authHost : APIClient.stepHost
+        guard var components = URLComponents(string: host) else {
+            throw APIError(message: "请求地址无效", status: 0)
+        }
+        components.path = path
+        if let query = query, !query.isEmpty {
+            components.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+        }
+        guard let url = components.url else {
             throw APIError(message: "请求地址无效", status: 0)
         }
 
@@ -72,9 +91,12 @@ final class APIClient {
             throw APIError(message: "无响应", status: 0)
         }
         guard (200..<300).contains(http.statusCode) else {
-            throw APIError(message: APIClient.errorMessage(from: data), status: http.statusCode)
+            throw APIError(message: APIClient.errorMessage(from: data, status: http.statusCode), status: http.statusCode)
         }
 
+        if T.self == MessageOut.self, data.isEmpty {
+            throw APIError(message: "空响应", status: http.statusCode)
+        }
         let payload = data.isEmpty ? Data("{}".utf8) : data
         do {
             return try decoder.decode(T.self, from: payload)
@@ -83,12 +105,12 @@ final class APIClient {
         }
     }
 
-    /// FastAPI 的 detail 可能是字符串，也可能是 [{msg, loc}] 数组。
-    static func errorMessage(from data: Data) -> String {
+    static func errorMessage(from data: Data, status: Int) -> String {
+        if status == 402 { return "积分不足，请先充值" }
         guard let raw = try? JSONSerialization.jsonObject(with: data),
               let object = raw as? [String: Any],
               let detail = object["detail"] else {
-            return "请求失败"
+            return status == 401 ? "登录已过期，请重新登录" : "请求失败（\(status)）"
         }
         if let text = detail as? String, !text.isEmpty {
             return text
@@ -103,10 +125,11 @@ final class APIClient {
             }
             if msg.contains("Field required") { return "有必填项没填" }
             if msg.contains("valid integer") { return "需要填写数字" }
+            if msg.contains("valid email") { return "邮箱格式不正确" }
             if msg.contains("greater than") { return "数值超出允许范围" }
             if !msg.isEmpty { return msg }
         }
-        return "请求失败"
+        return "请求失败（\(status)）"
     }
 
     private static func firstNumber(in text: String, after keyword: String) -> Int? {
